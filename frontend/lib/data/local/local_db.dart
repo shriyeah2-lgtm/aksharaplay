@@ -1,13 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models.dart';
+import 'db_connection.dart';
 
 part 'local_db.g.dart';
 
@@ -56,17 +53,9 @@ class CachedMetadata extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-LazyDatabase _openConnection() {
-  return LazyDatabase(() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dir.path, 'aksharaplay_local.sqlite'));
-    return NativeDatabase.createInBackground(file);
-  });
-}
-
 @DriftDatabase(tables: [CachedActivities, LocalAttemptsQueue, CachedMetadata])
 class LocalDatabase extends _$LocalDatabase {
-  LocalDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
+  LocalDatabase([QueryExecutor? executor]) : super(executor ?? openDbConnection());
 
   @override
   int get schemaVersion => 1;

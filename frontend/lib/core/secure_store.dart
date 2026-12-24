@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
@@ -9,8 +10,8 @@ class SecureStore {
   static const _kDeviceId = 'ak_device_id';
   static const _kChildId = 'ak_child_id';
 
-  /// Default backend URL for Android emulator -> host localhost:8000.
-  static const defaultBaseUrl = 'http://10.0.2.2:8000';
+  /// Default backend URL: localhost:8000 on Web, 10.0.2.2:8000 on Android emulator.
+  static const defaultBaseUrl = kIsWeb ? 'http://localhost:8000' : 'http://10.0.2.2:8000';
 
   Future<void> saveSession({required String token, required String role, String? childId}) async {
     await _storage.write(key: _kToken, value: token);
