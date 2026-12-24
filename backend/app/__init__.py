@@ -1,0 +1,1 @@
+"""AksharaPlay FastAPI backend package."""
