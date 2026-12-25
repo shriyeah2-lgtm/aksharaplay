@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/local_demo_engine.dart';
 import '../../core/providers.dart';
 import '../../domain/models.dart';
 
@@ -23,7 +24,28 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
       try {
         final r = await ref.read(apiClientProvider).dio.get('/learning/rewards');
         if (mounted) setState(() => _data = r.data as Map<String, dynamic>);
-      } catch (_) {}
+      } catch (_) {
+        final child = ref.read(authControllerProvider).child;
+        if (child != null) {
+          final badges = await LocalDemoEngine.computeBadges(ref.read(localDbProvider), child);
+          if (mounted) {
+            setState(() {
+              _data = {
+                'badges': badges
+                    .map((b) => {
+                          'code': b.code,
+                          'title': b.title,
+                          'description': b.description,
+                          'icon_key': b.iconKey,
+                          'points_bonus': b.pointsBonus,
+                          'earned': b.earned,
+                        })
+                    .toList(),
+              };
+            });
+          }
+        }
+      }
     });
   }
 

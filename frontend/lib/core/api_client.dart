@@ -8,8 +8,8 @@ class ApiClient {
   ApiClient(this.secureStore) {
     dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 6),
-        receiveTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 2),
+        receiveTimeout: const Duration(seconds: 4),
         headers: {'Content-Type': 'application/json'},
       ),
     );

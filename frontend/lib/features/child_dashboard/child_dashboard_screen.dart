@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/local_demo_engine.dart';
 import '../../core/providers.dart';
 import '../../core/widgets.dart';
 import '../../domain/models.dart';
@@ -44,7 +45,8 @@ class _ChildDashboardScreenState extends ConsumerState<ChildDashboardScreen> {
       }
       await ref.read(authControllerProvider.notifier).refreshChildProfile();
     } catch (_) {
-      if (mounted) setState(() {});
+      final localDash = await LocalDemoEngine.buildChildDashboard(ref.read(localDbProvider), child);
+      if (mounted) setState(() => _dashboard = localDash);
     }
   }
 

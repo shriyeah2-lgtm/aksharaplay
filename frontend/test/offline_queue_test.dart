@@ -1,9 +1,25 @@
+import 'package:aksharaplay/core/local_demo_engine.dart';
 import 'package:aksharaplay/data/local/local_db.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('LocalDemoEngine authenticates demo kids offline and tracks badges', () async {
+    final db = LocalDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final aarav = await LocalDemoEngine.authenticateChild(db, 'PLAY24', '1234');
+    expect(aarav, isNotNull);
+    expect(aarav!.nickname, 'Aarav');
+
+    final kavi = await LocalDemoEngine.authenticateChild(db, 'TAM123', '4321');
+    expect(kavi, isNotNull);
+    expect(kavi!.preferredLanguageCode, 'ta');
+
+    expect(await LocalDemoEngine.authenticateChild(db, 'PLAY24', '9999'), isNull);
+  });
+
   test('LocalDatabase enqueues attempts idempotently and tracks pending/synced status', () async {
     final db = LocalDatabase(NativeDatabase.memory());
     addTearDown(db.close);

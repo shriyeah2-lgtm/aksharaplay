@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../data/local/local_db.dart';
 import '../domain/models.dart';
 import 'api_client.dart';
+import 'local_demo_engine.dart';
 import 'secure_store.dart';
 import 'speech_service.dart';
 
@@ -237,6 +238,18 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return true;
     } catch (e) {
+      if (e is DioException && e.response == null) {
+        final db = ref.read(localDbProvider);
+        final parent = await LocalDemoEngine.authenticateOrRegisterParent(
+          db,
+          email: email,
+          password: password,
+          displayName: displayName,
+          isRegister: true,
+        );
+        state = AuthState(role: 'parent', parent: parent);
+        return true;
+      }
       state = state.copyWith(loading: false, error: ApiClient.extractErrorMessage(e));
       return false;
     }
@@ -257,6 +270,16 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return true;
     } catch (e) {
+      if (e is DioException && e.response == null) {
+        final db = ref.read(localDbProvider);
+        final parent = await LocalDemoEngine.authenticateOrRegisterParent(
+          db,
+          email: email,
+          password: password,
+        );
+        state = AuthState(role: 'parent', parent: parent);
+        return true;
+      }
       state = state.copyWith(loading: false, error: ApiClient.extractErrorMessage(e));
       return false;
     }
@@ -287,6 +310,22 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return true;
     } catch (e) {
+      if (e is DioException && e.response == null) {
+        await LocalDemoEngine.acceptConsent(ref.read(localDbProvider));
+        final p = state.parent;
+        state = state.copyWith(
+          loading: false,
+          parent: p != null
+              ? ParentProfile(
+                  id: p.id,
+                  email: p.email,
+                  displayName: p.displayName,
+                  hasActiveConsent: true,
+                )
+              : null,
+        );
+        return true;
+      }
       state = state.copyWith(loading: false, error: ApiClient.extractErrorMessage(e));
       return false;
     }
@@ -315,8 +354,15 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_pullRemoteBundle());
       return true;
     } catch (e) {
-      // Allow offline child session resume if matching last cached profile
+      // Seamless standalone offline login using local profiles + demo accounts (PLAY24/1234, TAM123/4321)
       if (e is DioException && e.response == null) {
+        final localMatch = await LocalDemoEngine.authenticateChild(db, loginCode, pin);
+        if (localMatch != null) {
+          await db.putMeta('last_child', localMatch.toJson());
+          state = AuthState(role: 'child', child: localMatch);
+          await ref.read(syncControllerProvider.notifier).refreshCounts(localMatch.id);
+          return true;
+        }
         final cached = await db.getMeta('last_child');
         if (cached != null && cached['login_code']?.toString().toUpperCase() == loginCode.trim().toUpperCase()) {
           final child = ChildProfile.fromJson(cached);
@@ -324,6 +370,11 @@ class AuthController extends StateNotifier<AuthState> {
           await ref.read(syncControllerProvider.notifier).refreshCounts(child.id);
           return true;
         }
+        state = state.copyWith(
+          loading: false,
+          error: 'Offline mode: try PLAY24 / 1234 (English) or TAM123 / 4321 (Tamil).',
+        );
+        return false;
       }
       state = state.copyWith(loading: false, error: ApiClient.extractErrorMessage(e));
       return false;
@@ -467,24 +518,38 @@ class AuthController extends StateNotifier<AuthState> {
     await db.markSyncFailed(clientAttemptId, 'Offline — waiting to sync');
     await ref.read(syncControllerProvider.notifier).refreshCounts(child.id);
 
-    final approxStars = child.totalStars + localStars;
+    final pts = !completed ? 2 : (localCorrect ? (hintsUsed == 0 ? 15 : 12) : 6);
+    final newStars = child.totalStars + localStars;
+    final newPts = child.totalPoints + pts;
+    final newLevel = (newPts ~/ 60) + 1;
+    final updatedChild = child.copyWith(
+      totalStars: newStars,
+      totalPoints: newPts,
+      currentLevel: newLevel,
+    );
+    state = state.copyWith(child: updatedChild);
+    await db.putMeta('last_child', updatedChild.toJson());
+    await LocalDemoEngine.updateChildStats(db, updatedChild);
+    final allBadges = await LocalDemoEngine.computeBadges(db, updatedChild);
+    final earnedBadges = allBadges.where((b) => b.earned).toList();
+
     return AttemptOutcome(
       clientAttemptId: clientAttemptId,
       isCorrect: localCorrect,
       score: localCorrect ? 90 : 50,
       feedbackMessage: localCorrect
-          ? 'Awesome job! Saved locally and will sync when you are back online.'
-          : 'Great effort! Mistakes help us learn. Saved locally for sync!',
+          ? 'Awesome job! Saved right on your device.'
+          : 'Great effort! Mistakes help our brain learn. Saved safely on your device!',
       starsAwarded: localStars,
-      pointsAwarded: localCorrect ? 10 : 5,
-      newTotalStars: approxStars,
-      newTotalPoints: child.totalPoints,
-      newLevel: child.currentLevel,
-      newStreak: child.currentStreak,
-      adaptiveStatus: 'offline_pending',
+      pointsAwarded: pts,
+      newTotalStars: newStars,
+      newTotalPoints: newPts,
+      newLevel: newLevel,
+      newStreak: updatedChild.currentStreak,
+      adaptiveStatus: 'offline_local',
       adaptiveDifficulty: activity.difficulty,
-      adaptiveReason: 'Saved safely on your device. Rewards & badges finalize once synced.',
-      newlyEarnedBadges: const [],
+      adaptiveReason: 'Saved locally — will sync automatically when a backend server is connected.',
+      newlyEarnedBadges: earnedBadges.take(1).toList(),
       syncState: 'saved_local',
     );
   }

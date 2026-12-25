@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
-import '../../core/api_client.dart';
+import '../../core/local_demo_engine.dart';
 import '../../core/providers.dart';
 import '../../core/widgets.dart';
 import '../../domain/models.dart';
@@ -51,8 +51,22 @@ class _ParentDashboardScreenState extends ConsumerState<ParentDashboardScreen> {
       } else {
         _overview = null;
       }
-    } catch (e) {
-      _error = ApiClient.extractErrorMessage(e);
+    } catch (_) {
+      final db = ref.read(localDbProvider);
+      final list = await LocalDemoEngine.listChildren(db);
+      _children = list;
+      String? selected = ref.read(selectedParentChildIdProvider);
+      if (list.isNotEmpty && (selected == null || !list.any((c) => c.id == selected))) {
+        selected = list.first.id;
+        ref.read(selectedParentChildIdProvider.notifier).state = selected;
+      }
+      if (selected != null && list.isNotEmpty) {
+        final ch = list.firstWhere((c) => c.id == selected);
+        _overview = await LocalDemoEngine.buildParentOverview(db, ch);
+      } else {
+        _overview = null;
+      }
+      _error = null;
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -82,9 +96,10 @@ class _ParentDashboardScreenState extends ConsumerState<ParentDashboardScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PIN updated for ${child.nickname} (Code: ${child.loginCode})')));
       }
-    } catch (e) {
+    } catch (_) {
+      await LocalDemoEngine.updateChild(ref.read(localDbProvider), child.id, {'pin': pinCtrl.text.trim()});
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.extractErrorMessage(e))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PIN updated locally for ${child.nickname} (Code: ${child.loginCode})')));
       }
     }
   }
@@ -109,10 +124,9 @@ class _ParentDashboardScreenState extends ConsumerState<ParentDashboardScreen> {
     try {
       await ref.read(apiClientProvider).dio.delete('/children/${child.id}');
       await _load();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.extractErrorMessage(e))));
-      }
+    } catch (_) {
+      await LocalDemoEngine.deleteChild(ref.read(localDbProvider), child.id);
+      await _load();
     }
   }
 
@@ -414,8 +428,25 @@ class _ChildFormScreenState extends ConsumerState<ChildFormScreen> {
         });
       }
       if (mounted) context.pop();
-    } catch (e) {
-      setState(() => _error = ApiClient.extractErrorMessage(e));
+    } catch (_) {
+      final db = ref.read(localDbProvider);
+      if (widget.existing == null) {
+        await LocalDemoEngine.createChild(db, {
+          'nickname': _nickCtrl.text.trim(),
+          'age': _age,
+          'avatar_key': _avatar,
+          'preferred_language_code': _lang,
+          'pin': _pinCtrl.text.trim(),
+        });
+      } else {
+        await LocalDemoEngine.updateChild(db, widget.existing!.id, {
+          'nickname': _nickCtrl.text.trim(),
+          'age': _age,
+          'avatar_key': _avatar,
+          'preferred_language_code': _lang,
+        });
+      }
+      if (mounted) context.pop();
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -515,7 +546,10 @@ class _ParentAnalyticsScreenState extends ConsumerState<ParentAnalyticsScreen> {
       try {
         final r = await ref.read(apiClientProvider).dio.get('/parent/children/$cid/analytics');
         if (mounted) setState(() => _data = r.data as Map<String, dynamic>);
-      } catch (_) {}
+      } catch (_) {
+        final local = await LocalDemoEngine.buildParentAnalytics(ref.read(localDbProvider), cid);
+        if (mounted) setState(() => _data = local);
+      }
     });
   }
 
@@ -620,7 +654,10 @@ class _ParentHistoryScreenState extends ConsumerState<ParentHistoryScreen> {
       try {
         final r = await ref.read(apiClientProvider).dio.get('/parent/children/$cid/history');
         if (mounted) setState(() => _items = (r.data as Map<String, dynamic>)['items'] as List<dynamic>? ?? []);
-      } catch (_) {}
+      } catch (_) {
+        final local = await LocalDemoEngine.buildParentHistory(ref.read(localDbProvider), cid);
+        if (mounted) setState(() => _items = local);
+      }
     });
   }
 
@@ -681,7 +718,16 @@ class _ParentRecommendationsScreenState extends ConsumerState<ParentRecommendati
             _weak = r2.data['items'] as List<dynamic>? ?? [];
           });
         }
-      } catch (_) {}
+      } catch (_) {
+        final local = await LocalDemoEngine.buildParentRecommendations(ref.read(localDbProvider), cid);
+        if (mounted) {
+          setState(() {
+            _disclaimer = local['disclaimer']?.toString();
+            _recs = local['recommendations'] as List<dynamic>? ?? [];
+            _weak = local['weak'] as List<dynamic>? ?? [];
+          });
+        }
+      }
     });
   }
 
